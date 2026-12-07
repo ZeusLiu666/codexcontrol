@@ -23,8 +23,9 @@ final class GeminiAppQuotaModelTests: XCTestCase {
             case "$1" in
               peek) echo '\(peek)' ;;
               update-open) echo '\(updateOpen ?? peek)' ;;
+              inspect) echo '\(updateOpen ?? peek)' ;;
               accounts) echo '\(accounts)' ;;
-              refresh|connect-background) echo '\(refresh)' ;;
+              refresh|connect-background|background-refresh) echo '\(refresh)' ;;
               *) exit 2 ;;
             esac
             """
@@ -93,7 +94,7 @@ final class GeminiAppQuotaModelTests: XCTestCase {
         XCTAssertFalse(model.isCurrent)
     }
 
-    func testClosedPanelAndBackgroundReloadThrottlePreserveSourceUpdateTime() async throws {
+    func testClosedPanelAndPassivePollingPreserveSourceUpdateTime() async throws {
         let fixture = try Fixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         var time = Date(timeIntervalSince1970: 1_800_000_000)
@@ -108,7 +109,7 @@ final class GeminiAppQuotaModelTests: XCTestCase {
         await model.refreshInBackground() // Initial peek observes an open, stale panel.
         let original = try XCTUnwrap(model.snapshot)
         XCTAssertEqual(original.sourceUpdatedAt, appDate)
-        await model.refreshInBackground() // A stale open panel can now reload.
+        await model.refreshInBackground() // Timers remain passive and do not reload through AX.
         time.addTimeInterval(60)
         try fixture.configure(peek: readings(asOf: appDate.addingTimeInterval(12)), refresh: denied)
         await model.refreshInBackground() // Rounding in the app's relative label.
@@ -122,7 +123,7 @@ final class GeminiAppQuotaModelTests: XCTestCase {
         XCTAssertFalse(model.isCurrent)
         let url = fixture.helper.deletingLastPathComponent().appendingPathComponent("calls")
         let calls = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
-        XCTAssertEqual(calls, ["peek", "update-open", "peek", "update-open", "peek"])
+        XCTAssertEqual(calls, ["peek", "peek", "peek", "peek", "peek"])
     }
 
     func testOpenPanelRefreshReportsProgressOnlyForUserActions() async throws {
@@ -139,6 +140,61 @@ final class GeminiAppQuotaModelTests: XCTestCase {
         await model.refreshOpenPanel()
         XCTAssertTrue(observedBusy)
         XCTAssertFalse(model.isRefreshing)
+    }
+
+    func testInspectReloadsTheExistingGeminiUsagePane() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.configure(peek: closed, refresh: success, updateOpen: success)
+        let model = GeminiAppQuotaModel(directory: fixture.directory, resources: fixture.resources, automaticRefresh: false)
+
+        await model.inspect()
+
+        XCTAssertEqual(model.snapshot?.buckets.map(\.remainingPercent), [92, 0])
+        XCTAssertTrue(model.isCurrent)
+        let url = fixture.helper.deletingLastPathComponent().appendingPathComponent("calls")
+        let calls = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(calls, ["inspect"])
+    }
+
+    func testUserRefreshUsesClosedTemporaryReaderWhenSnapshotIsNotCurrent() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.configure(peek: closed, refresh: success)
+        let model = GeminiAppQuotaModel(directory: fixture.directory, resources: fixture.resources, automaticRefresh: false)
+
+        await model.refreshFromUser()
+
+        XCTAssertEqual(model.snapshot?.buckets.map(\.remainingPercent), [92, 0])
+        XCTAssertTrue(model.isCurrent)
+        let url = fixture.helper.deletingLastPathComponent().appendingPathComponent("calls")
+        let calls = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(calls, ["background-refresh"])
+    }
+
+    func testConnectedBackgroundRefreshReadsHiddenReaderAndKeepsLastQuota() async throws {
+        let fixture = try Fixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.configure(peek: closed, refresh: success)
+        let model = GeminiAppQuotaModel(directory: fixture.directory, resources: fixture.resources, automaticRefresh: false)
+
+        await model.connectForBackgroundUpdates()
+        let connected = try XCTUnwrap(model.snapshot)
+        XCTAssertTrue(model.isConnected)
+
+        // The temporary panel remains minimized after connection. A later
+        // timer tick must inspect the existing hidden reader without pressing
+        // its reload control, and a transient failure must not erase the last
+        // valid card.
+        try fixture.configure(peek: closed, refresh: closed, updateOpen: closed)
+        await model.refreshInBackground()
+
+        XCTAssertTrue(model.isConnected)
+        XCTAssertFalse(model.isCurrent)
+        XCTAssertEqual(model.snapshot, connected)
+        let url = fixture.helper.deletingLastPathComponent().appendingPathComponent("calls")
+        let calls = try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(calls, ["connect-background", "peek"])
     }
 
     func testExplicitAccountMenuLeavesQuotaAndCacheUntouched() async throws {

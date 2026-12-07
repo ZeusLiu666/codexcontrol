@@ -1,4 +1,4 @@
-CodexControl 1.4.1 (build 23)
+CodexControl 1.5.0 (build 24)
 Maintained by CodexControl contributors
 
 INSTALL
@@ -37,7 +37,7 @@ https://github.com/ZeusLiu666/codexcontrol
 git clone https://github.com/ZeusLiu666/codexcontrol.git
 
 The GitHub Release includes source archives for the tagged commit.
-To build this version from a clone, check out v1.4.1-zeusliu.1.
+To build this version from a clone, check out v1.5.0-macos.1.
 
 CREDITS
 
@@ -54,7 +54,7 @@ MIT License; see LICENSE.txt and NOTICE.txt.
 
 ---
 
-CodexControl 1.4.1（构建 23）
+CodexControl 1.5.0（构建 24）
 由 CodexControl contributors 维护
 
 安装
@@ -92,7 +92,7 @@ https://github.com/ZeusLiu666/codexcontrol
 git clone https://github.com/ZeusLiu666/codexcontrol.git
 
 GitHub Release 提供该版本标签对应的源码归档。
-从克隆的仓库构建此版本时，请检出 v1.4.1-zeusliu.1。
+从克隆的仓库构建此版本时，请检出 v1.5.0-macos.1。
 
 署名
 

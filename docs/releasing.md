@@ -63,6 +63,12 @@ For a Windows-only update, change the Windows version and add reviewed bilingual
 
 Deploying the website is not required to publish installers. Deploy only when you own the destination and have configured permission to deploy there. Do not describe the upstream domain as belonging to this repository.
 
+### macOS-only releases
+
+For a macOS-only release, update both macOS plists and the install readme, add bilingual notes at `docs/releases/v<version>-macos.md`, and push `v<version>-macos.1`. The macOS workflow tests and builds DMG, PKG, app ZIP and source ZIP attachments, checks privacy and hashes, then creates a draft. Verify the downloaded draft assets before publishing. Windows keeps its existing version.
+
+Public builds default to ad-hoc signing. Use `CODE_SIGN_IDENTITY=-` explicitly for release builds; a personal development certificate must never be distributed.
+
 ### Privacy checks before release
 
 Ignore rules are only a supporting measure; tracked files can still be committed. Before uploading, review the complete publication tree, Git metadata, images, build logs, and final binaries:
@@ -139,6 +145,12 @@ swift test
 仅更新 Windows 时，在 `main` 的同一提交中更新 Windows 版本并添加 `docs/releases/v<版本>-windows.md` 中英文说明。推送该说明会触发 Windows 专属流程，也可从 `main` 手动运行。该流程复用固定版本的 Windows 工具链，校验附件后公开 Windows 预发布版。
 
 网站源码和网站部署不属于安装包发布的必要步骤。只有拥有目标站点及明确配置的部署权限时才部署；不要在项目介绍中把上游域名描述为本仓库拥有。
+
+### 仅更新 macOS
+
+同步两个 macOS plist 及安装说明中的版本，添加 `docs/releases/v<版本>-macos.md` 中英文说明，再推送 `v<版本>-macos.1` 标签。工作流运行测试、构建 DMG、PKG、应用 ZIP 和源码 ZIP，检查隐私及校验值后创建草稿。下载核验草稿附件后再公开发布，Windows 保留原版本。
+
+公开构建默认使用 ad-hoc 签名。发布时显式设置 `CODE_SIGN_IDENTITY=-`，不得分发个人开发者证书。
 
 ### 发布前隐私检查
 

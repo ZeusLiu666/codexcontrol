@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 enum MenuBarQuotaState {
@@ -24,6 +25,7 @@ final class AppModel: ObservableObject {
     @Published var statusMessage: String?
 
     let geminiAppQuota = GeminiAppQuotaModel()
+    let antigravityQuota = AntigravityQuotaModel()
     private let accountStore = AccountStore()
     private let snapshotStore = SnapshotStore()
     private let accountManager = CodexAccountManager()
@@ -40,6 +42,15 @@ final class AppModel: ObservableObject {
     private var addAccountTask: Task<Void, Never>?
 
     init() {
+        // Check from the menu-bar app process itself. The embedded Gemini
+        // reader is launched as a child, so a stale Accessibility grant can
+        // otherwise fail silently even while the helper works from Terminal.
+        // Use the documented key literal here because the imported global CF
+        // constant is not concurrency-safe under Swift 6's strict checking.
+        let accessibilityOptions = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(accessibilityOptions)
+        self.geminiAppQuota.startAutomaticRefresh()
+        self.antigravityQuota.startAutomaticRefresh()
         self.loadInitialAccounts()
         self.autoRefreshTask = Task { [weak self] in
             await self?.autoRefreshLoop()
@@ -667,10 +678,13 @@ final class AppModel: ObservableObject {
     }
 
     private func ensureSelection() {
-        if let selectedAccountID, self.accounts.contains(where: { $0.id == selectedAccountID }) {
-            return
+        if let selectedAccountID,
+           !self.accounts.contains(where: { $0.id == selectedAccountID }) {
+            // Keep the dashboard collapsed after a launch or after removing
+            // the selected account. A row becomes selected only after the
+            // user clicks it or an explicit add/switch action selects it.
+            self.selectedAccountID = nil
         }
-        self.selectedAccountID = self.filteredAccounts.first?.id ?? self.accounts.first?.id
     }
 
     private func refreshActiveIdentity() {

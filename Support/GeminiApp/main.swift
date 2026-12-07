@@ -177,18 +177,29 @@ struct Snapshot: Encodable {
 enum ReadMode: String {
     case peek, refresh
     case updateOpen = "update-open"
+    // Inspect an already-open Usage Limits pane, including when Gemini has
+    // minimized that settings window for background reads. This deliberately
+    // does not activate Gemini or open Settings; it is the old inspect path.
+    case inspect
     case connectBackground = "connect-background"
+    case backgroundRefresh = "background-refresh"
 }
 
-func geminiApp(launch: Bool) throws -> (Bundle, NSRunningApplication, AXUIElement) {
+func geminiApp(launch: Bool, promptAccessibility: Bool = false) throws -> (Bundle, NSRunningApplication, AXUIElement) {
     guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: geminiBundleID),
           let bundle = Bundle(url: url) else {
         throw ReaderFailure("appNotInstalled", "未找到 Google Gemini Mac 应用。")
     }
-    guard AXIsProcessTrusted() else {
+    let trusted: Bool
+    if promptAccessibility {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        trusted = AXIsProcessTrustedWithOptions(options)
+    } else {
+        trusted = AXIsProcessTrusted()
+    }
+    guard trusted else {
         throw ReaderFailure("accessibilityDenied", "请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 CodexControl 读取 Gemini 的用量面板。")
     }
-
     func currentApp() -> NSRunningApplication? {
         NSRunningApplication.runningApplications(withBundleIdentifier: geminiBundleID).first { !$0.isTerminated }
     }
@@ -233,14 +244,27 @@ func openAccounts() throws {
 }
 
 func read(_ mode: ReadMode) throws -> Snapshot {
-    let interactive = mode == .refresh || mode == .connectBackground
-    let (bundle, running, app) = try geminiApp(launch: interactive)
+    let interactive = mode == .refresh || mode == .connectBackground || mode == .backgroundRefresh
+    // An explicit user action is the right time to surface macOS's
+    // Accessibility authorization prompt. Passive inspect/peek reads stay
+    // silent so background polling never interrupts the user.
+    let promptAccessibility = mode == .refresh || mode == .connectBackground || mode == .backgroundRefresh || mode == .inspect
+    let (bundle, running, app) = try geminiApp(launch: interactive, promptAccessibility: promptAccessibility)
     let titles = localizedSettingNames(bundle)
     func existingWindow() -> AXUIElement? { settingsWindow(app, names: titles.sections) }
     var window = existingWindow()
+    var openedByReader = false
     if window == nil && interactive {
-        running.activate(options: [])
+        // A user-initiated background refresh may need a brief activation to
+        // expose Gemini's menu to AX. It creates a temporary Usage Limits
+        // window, which finish() leaves minimized for later timer ticks. The
+        // timer itself uses update-open and never reaches this branch.
+        if mode == .refresh || mode == .backgroundRefresh || mode == .connectBackground {
+            running.activate(options: [.activateAllWindows])
+            Thread.sleep(forTimeInterval: 0.4)
+        }
         if openSettingsMenu(app) { window = waitFor(3, existingWindow) }
+        openedByReader = window != nil
     }
     guard let window else {
         throw ReaderFailure("panelClosed", "请在 Gemini 菜单中打开「设置 → 用量限额」。")
@@ -261,10 +285,19 @@ func read(_ mode: ReadMode) throws -> Snapshot {
     }
 
     func finish(_ snapshot: Snapshot) throws -> Snapshot {
-        guard mode == .connectBackground else { return snapshot }
+        guard mode == .connectBackground || mode == .backgroundRefresh else { return snapshot }
         guard titles.usage.contains(string(usageWindow, kAXTitleAttribute)) else {
             throw ReaderFailure("panelClosed", "Gemini 用量限额面板已关闭。")
         }
+        // Only minimize a window created by this helper. If the user
+        // already had the Usage Limits page open, preserve its visible/
+        // minimized state. This applies to both the startup connect and the
+        // explicit background refresh path; neither is allowed to take over
+        // a page the user is currently viewing.
+        if !openedByReader { return snapshot }
+        // Keep this temporary reader minimized instead of closing it. The
+        // periodic passive-peek mode can then read it without pressing any
+        // control, activating Gemini, or switching the user's current page.
         if attribute(usageWindow, kAXMinimizedAttribute) as? Bool != true {
             let result = AXUIElementSetAttributeValue(usageWindow, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
             guard result == .success, waitFor(1.5, { (attribute(usageWindow, kAXMinimizedAttribute) as? Bool) == true ? true : nil }) == true else {

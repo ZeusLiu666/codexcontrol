@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Pulls only token-count records from Codex sessions on configured SSH hosts.
@@ -201,12 +202,7 @@ actor RemoteTokenUsageMirror {
         let stateBase64 = stateData.base64EncodedString()
         let script = Self.remoteScript(stateBase64: stateBase64)
 
-        let input = Pipe()
-        let output = Pipe()
-        let errorOutput = Pipe()
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = [
+        let outputData = try Self.runCollector(script: script, arguments: [
             "-T",
             "-o", "BatchMode=yes",
             "-o", "ConnectTimeout=\(source.isOptional ? 3 : 8)",
@@ -216,14 +212,41 @@ actor RemoteTokenUsageMirror {
             source.host,
             "python3",
             "-",
-        ]
+        ])
+        return try self.parseCollectorOutput(outputData, connection: connection)
+    }
+
+    nonisolated static func runCollector(script: String, arguments: [String]) throws -> Data {
+        // SSH can exit before it consumes stdin (for example, an unreachable
+        // alias). Writing to a live pipe then sends SIGPIPE to the entire app.
+        // Prefill a regular file instead; unlink it immediately so its contents
+        // remain private and the kernel removes it when the descriptors close.
+        var template = Array(FileManager.default.temporaryDirectory
+            .appendingPathComponent("codexcontrol-collector-XXXXXX").path.utf8CString)
+        let descriptor = mkstemp(&template)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? input.close() }
+        guard unlink(template) == 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            _ = unlink(template)
+            throw error
+        }
+        try input.write(contentsOf: Data(script.utf8))
+        try input.seek(toOffset: 0)
+
+        let output = Pipe()
+        let errorOutput = Pipe()
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        process.arguments = arguments
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errorOutput
 
         try process.run()
-        try input.fileHandleForWriting.write(contentsOf: Data(script.utf8))
-        try input.fileHandleForWriting.close()
 
         let outputData = output.fileHandleForReading.readDataToEndOfFile()
         let errorData = errorOutput.fileHandleForReading.readDataToEndOfFile()
@@ -234,7 +257,7 @@ actor RemoteTokenUsageMirror {
             throw RemoteTokenUsageMirrorError.commandFailed(stderr)
         }
 
-        return try self.parseCollectorOutput(outputData, connection: connection)
+        return outputData
     }
 
     private func resolveSSHConfiguration(for source: Source) throws -> SSHConnectionDetails {

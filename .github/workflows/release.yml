@@ -2,7 +2,7 @@ name: Release both platforms
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*-zeusliu.1"]
 
 permissions:
   contents: read

@@ -26,7 +26,11 @@ struct TokenContributionHeatmap: View {
     @FocusState private var focusedDay: Date?
 
     private var selectedDay: Date? {
-        self.pinnedDay ?? self.hoveredDay ?? self.focusedDay
+        // macOS may assign keyboard focus to the first focusable day when the
+        // menu-bar panel opens. Focus alone is not an explicit request to
+        // inspect that day's usage, so keep the detail popover closed until
+        // the pointer enters a day or the user pins one.
+        self.pinnedDay ?? self.hoveredDay
     }
 
     private var maximum: Int64 {

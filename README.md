@@ -26,7 +26,7 @@ Choose the attachment for your platform from this repository's [Releases](https:
 | Windows 10 x64 version 1809 or later / Windows 11 x64 | `CodexControl-<version>-windows-x64-portable.zip` | Extract and run `CodexControl.exe`; no separate Python installation is needed |
 | macOS 14 or later, Apple Silicon | macOS arm64 `.dmg` / `.pkg` | Open the disk image or installer and follow the included instructions |
 
-[CodexControl 1.4.1 for macOS and Windows](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.4.1-zeusliu.1) includes both platforms’ downloads and SHA-256 checksums. The macOS app is ad-hoc signed and has no Apple notarization. The Windows binaries are unsigned.
+[CodexControl 1.5.0 for macOS](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.5.0-macos.1) provides Apple Silicon downloads and SHA-256 checksums. Windows remains at [1.4.1](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.4.1-zeusliu.1). The macOS app is ad-hoc signed and has no Apple notarization. The Windows binaries are unsigned.
 
 The Windows installer and portable archive run the same application. The portable app still stores accounts and runtime data in the current user's `%APPDATA%\CodexControl`, outside the extracted archive. Uninstalling the installed version preserves that user data. SHA-256 checksums are provided for Windows release attachments.
 
@@ -54,7 +54,11 @@ Token statistics extract input, cached input, output, reasoning, and total Token
 
 #### Gemini App quotas on macOS
 
-To view your Gemini allowance, open the plus menu in the dashboard and choose **连接 Gemini App 并后台更新**. Allow CodexControl in System Settings → Privacy & Security → Accessibility when prompted. The app reads the remaining percentages and reset times from the Gemini Mac app’s Usage limits panel. While the panel is open or minimized, CodexControl checks it every minute. Closing it pauses live updates and leaves the last reading visible. Sign-in and account switching happen in Gemini.
+To view your Gemini App allowance, open the plus menu in the dashboard and choose **添加 Gemini App 账号**. This opens Gemini's own account menu; sign-in and account switching happen there. The dashboard refresh first inspects an existing **Usage limits** pane; when no live pane is available, it opens that pane in the background, reads it, and closes the temporary Settings window. The app does not repeatedly bring Gemini Settings to the foreground. Allow CodexControl in System Settings → Privacy & Security → Accessibility when prompted. The card shows the remaining percentages and reset times reported by Gemini.
+
+#### Antigravity quotas on macOS
+
+The dashboard reads the locally running Antigravity language server and shows the quota windows it returns. Antigravity must already be running and signed in. This reader does not include or distribute account data.
 
 #### Optional remote statistics
 
@@ -174,7 +178,7 @@ CodexControl 的两个系统版本在同一个仓库中维护，共用项目介�
 | Windows 10 x64 1809 及以上 / Windows 11 x64 | `CodexControl-<版本>-windows-x64-portable.zip` | 解压后运行 `CodexControl.exe`，无需另装 Python |
 | macOS 14 及以上，Apple Silicon | 现有 macOS arm64 `.dmg` / `.pkg` | 打开磁盘映像或安装程序，按附件说明安装 |
 
-[CodexControl 1.4.1 双平台版本](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.4.1-zeusliu.1) 提供 macOS 和 Windows 下载及 SHA-256 校验文件。macOS 应用采用 ad-hoc 签名，未经 Apple 公证。Windows 程序未签名。
+[CodexControl 1.5.0 macOS 版本](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.5.0-macos.1) 提供 Apple Silicon 下载及 SHA-256 校验文件。Windows 继续使用 [1.4.1](https://github.com/ZeusLiu666/codexcontrol/releases/tag/v1.4.1-zeusliu.1)。macOS 应用采用 ad-hoc 签名，未经 Apple 公证。Windows 程序未签名。
 
 Windows 安装包和便携包运行的是同一程序。便携包仍将账号和运行数据保存在当前用户的 `%APPDATA%\CodexControl` 中，不会把账号保存在解压目录内。安装程序卸载时保留这些用户数据。Windows 发布附件提供 SHA-256 校验值。
 
@@ -202,7 +206,7 @@ Token 统计从本地 Codex 会话事件中提取输入、缓存输入、输出�
 
 #### 在 macOS 上查看 Gemini App 额度
 
-在面板右上角的加号菜单选择「连接 Gemini App 并后台更新」，按提示在「系统设置 → 隐私与安全性 → 辅助功能」中允许 CodexControl。应用从 Gemini Mac 客户端的「用量限额」面板读取剩余百分比和重置时间。面板打开或最小化时，CodexControl 每分钟检查一次。关闭后暂停实时更新，仍可查看上次读数。登录和切换 Google 账号在 Gemini 客户端完成。
+在面板右上角的加号菜单选择「添加 Gemini App 账号」，这会打开 Gemini 自己的账号菜单；登录和切换 Google 账号都在 Gemini 中完成。面板刷新会优先 inspect 已打开或最小化的「设置 → 用量限额」页面；首次连接时若需要创建临时额度页，读取后会将它保持为最小化，后续定时刷新只读取这个隐藏页面，不激活 Gemini、不按下会触发前台切换的重载按钮，也不切换当前前台页面。若用户关闭了这个隐藏额度页，程序会保留上一次有效额度，直到下一次主动刷新重新连接。首次使用按提示在「系统设置 → 隐私与安全性 → 辅助功能」中允许 CodexControl。卡片显示 Gemini 返回的剩余百分比和重置时间。
 
 #### 可选远程统计
 

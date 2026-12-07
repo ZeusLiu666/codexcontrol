@@ -38,8 +38,8 @@ struct AccountRowView: View {
 
                 HStack(spacing: 6) {
                     if !self.isDuplicateLogin {
-                        RowActionButton(systemName: "arrow.clockwise", title: "刷新额度", action: self.onRefresh)
-                            .help(self.state.isLoading ? "正在刷新额度…" : "刷新额度")
+                        RowActionButton(systemName: "arrow.clockwise", title: "刷新", action: self.onRefresh)
+                            .help(self.state.isLoading ? "正在刷新…" : "刷新")
                             .disabled(self.state.isLoading)
                     }
                     if self.canSwitch {
@@ -141,12 +141,22 @@ struct AccountRowView: View {
                 ProgressView()
                     .controlSize(.small)
                     .frame(width: 24, height: 24)
-            } else if self.canSwitch && !self.isSelected {
-                HeaderActionPill(
-                    title: "切换",
-                    systemName: "arrow.left.arrow.right",
-                    action: self.onSwitch)
-                    .help("切换到此账号")
+            } else {
+                if !self.isDuplicateLogin && !self.isSelected {
+                    HeaderActionPill(
+                        title: "刷新",
+                        systemName: "arrow.clockwise",
+                        action: self.onRefresh)
+                        .help("刷新")
+                        .disabled(self.state.isLoading)
+                }
+                if self.canSwitch && !self.isSelected {
+                    HeaderActionPill(
+                        title: "切换",
+                        systemName: "arrow.left.arrow.right",
+                        action: self.onSwitch)
+                        .help("切换到此账号")
+                }
             }
         }
     }

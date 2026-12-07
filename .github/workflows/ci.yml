@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -s tools -p 'test_release_privacy_check.py' -v
       - run: python3 tools/release_privacy_check.py
 
   macos-tests:

@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 struct RootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var gemini: GeminiAppQuotaModel
+    @ObservedObject var antigravity: AntigravityQuotaModel
 
     private var showsSearch: Bool {
         model.accountCount + gemini.accountSnapshots.count > 5
@@ -19,10 +21,19 @@ struct RootView: View {
         ZStack {
             ScrollViewReader { reader in
                 VStack(spacing: 10) {
-                    DashboardHeaderView(model: model, gemini: gemini, onConnectGemini: {
+                    DashboardHeaderView(model: model, gemini: gemini, antigravity: antigravity, onAddGeminiAccount: {
                         model.searchText = ""
                         reader.scrollTo("geminiTop", anchor: .top)
-                        Task { await gemini.connectForBackgroundUpdates() }
+                        Task {
+                            await gemini.manageAccounts()
+                        }
+                    }, onOpenAntigravity: {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.antigravity") {
+                            let configuration = NSWorkspace.OpenConfiguration()
+                            configuration.activates = true
+                            configuration.hides = false
+                            NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+                        }
                     })
                     if showsSearch {
                         searchBar
@@ -33,6 +44,8 @@ struct RootView: View {
                             codexContent
                             heading("Gemini App", symbol: "sparkles").padding(.top, 4).id("geminiTop")
                             GeminiDashboardView(model: gemini, search: model.searchText)
+                            heading("Antigravity", symbol: "airplane").padding(.top, 4)
+                            AntigravityDashboardView(model: antigravity)
                         }
                     }
                     .transformAnchorPreference(key: TokenDayDetailPreferenceKey.self, value: .bounds) { selection, viewport in

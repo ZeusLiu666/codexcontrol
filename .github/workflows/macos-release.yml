@@ -1,0 +1,58 @@
+name: Release macOS
+
+on:
+  push:
+    tags: ["v*-macos.1"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codexcontrol-macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    uses: ./.github/workflows/macos-installers.yml
+
+  draft:
+    needs: macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sanitized-macos-installers
+          path: release-assets
+      - name: Create a verified macOS draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          version="${version%-macos.1}"
+          notes="$PWD/docs/releases/v$version-macos.md"
+          test -s "$notes"
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$(git rev-parse HEAD)"
+          cd release-assets
+          sha256sum -c SHA256SUMS-macos.txt
+          gh release create "$TAG" --draft --verify-tag --target "$(git rev-parse HEAD)" \
+            --title "CodexControl $version · macOS" --notes-file "$notes" \
+            "CodexControl-$version-macos-arm64.dmg" \
+            "CodexControl-$version-macos-arm64.pkg" \
+            "CodexControl-$version-macos-arm64.zip" \
+            "CodexControl-$version-source.zip" SHA256SUMS-macos.txt
+          gh release view "$TAG" --json isDraft,assets > "$RUNNER_TEMP/release.json"
+          jq -e '.isDraft and (.assets | length == 5)' "$RUNNER_TEMP/release.json" >/dev/null
+          for file in CodexControl-* SHA256SUMS-macos.txt; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "$file" --arg digest "$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
+          done

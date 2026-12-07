@@ -8,6 +8,14 @@ All notable changes to this project will be documented in this file. Earlier ver
 
 The format is based on Keep a Changelog and this project uses Semantic Versioning.
 
+### [1.5.0] - 2026-12-07
+
+- **macOS** — Add Antigravity quota cards using the locally running app. Keep an individual Refresh action on Codex accounts and the current Gemini account.
+- **macOS** — Avoid selecting an account or opening a daily Token detail at startup. Align Gemini account expansion with Codex cards and preserve saved readings.
+- **Gemini** — Improve hidden manual refresh and normalize compact Chinese reset dates, including single-digit days.
+- **Remote statistics** — Prevent a collector that exits early from terminating the app through a broken SSH input pipe.
+- **Distribution privacy** — Default to ad-hoc signing, remove publisher attribution and image metadata, and validate source exports and unpacked application payloads. Windows remains at 1.4.1.
+
 ### [1.4.1] - 2026-11-21
 
 - **macOS** — Show Codex and Gemini App quotas in one menu-bar panel. Account headers support keyboard expansion, refresh shows progress, and Escape cancels removal. Gemini cards distinguish live and saved readings and recognize Traditional Chinese reset and error messages.
@@ -160,6 +168,14 @@ The format is based on Keep a Changelog and this project uses Semantic Versionin
 本文件记录项目的所有重要变更。较早版本的条目描述当时的行为，不一定代表当前版本。
 
 格式参考 Keep a Changelog，项目采用语义化版本控制（Semantic Versioning）。
+
+### [1.5.0] - 2026-12-07
+
+- **macOS** — 新增读取本机已运行 Antigravity 的额度卡片；Codex 各账号和 Gemini 当前账号保留独立“刷新”按钮。
+- **macOS** — 启动时不再自动选中账号或打开某天的 Token 详情；统一 Gemini 与 Codex 账号卡片的展开方式并保留缓存读数。
+- **Gemini** — 改进隐藏窗口手动刷新，修复中文紧凑重置日期中的一位数日期解析。
+- **远程统计** — 修复 SSH 采集进程提前退出时，输入管道可能导致应用关闭的问题。
+- **发布脱敏** — 默认使用 ad-hoc 签名，移除发布者署名和图片元数据，检查源码导出及解包后的应用内容。Windows 保持 1.4.1。
 
 ### [1.4.1] - 2026-11-21
 

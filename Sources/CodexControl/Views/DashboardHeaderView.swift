@@ -3,7 +3,9 @@ import SwiftUI
 struct DashboardHeaderView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var gemini: GeminiAppQuotaModel
-    let onConnectGemini: () -> Void
+    @ObservedObject var antigravity: AntigravityQuotaModel
+    let onAddGeminiAccount: () -> Void
+    let onOpenAntigravity: () -> Void
     @State private var isMessageExpanded = false
     @State private var isRemoteExpanded = false
 
@@ -41,12 +43,12 @@ struct DashboardHeaderView: View {
                             if model.isAddingAccount { model.cancelAddAccount() }
                             else { model.startAddAccount() }
                         }
-                        Button("连接 Gemini App 并后台更新", action: onConnectGemini)
-                            .disabled(gemini.isRefreshing)
-                        Button("在 Gemini 中添加或切换账号") {
-                            Task { await gemini.manageAccounts() }
+                        Button("添加 Gemini App 账号") {
+                            onAddGeminiAccount()
                         }
                         .disabled(gemini.isRefreshing)
+                        Divider()
+                        Button("添加 Antigravity 账号", action: onOpenAntigravity)
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 13, weight: .semibold))
@@ -63,8 +65,12 @@ struct DashboardHeaderView: View {
                     Button {
                         Task {
                             async let codex: Void = model.refreshAll()
-                            async let chat: Void = gemini.refreshOpenPanel()
-                            _ = await (codex, chat)
+                            // Reuse the working inspect path: refresh the
+                            // already-open/minimized Usage limits pane. Opening
+                            // Gemini Settings remains an explicit card action.
+                            async let chat: Void = gemini.refreshFromUser()
+                            async let agy: Void = antigravity.refresh()
+                            _ = await (codex, chat, agy)
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -83,8 +89,8 @@ struct DashboardHeaderView: View {
                     .buttonStyle(.plain)
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(isRefreshing)
-                    .accessibilityLabel("刷新 Codex 账号和已打开的 Gemini 额度面板")
-                    .help("刷新 Codex 账号和已打开的 Gemini 额度面板")
+                    .accessibilityLabel("刷新 Codex、Gemini App 和 Antigravity 额度")
+                    .help("刷新 Codex、Gemini App 和 Antigravity 额度")
                 }
             }
 
@@ -102,7 +108,7 @@ struct DashboardHeaderView: View {
         }
     }
 
-    private var isRefreshing: Bool { model.isRefreshingAll || gemini.isRefreshing }
+    private var isRefreshing: Bool { model.isRefreshingAll || gemini.isRefreshing || antigravity.isRefreshing }
 
     private var attentionSummary: String? {
         var parts: [String] = []

@@ -40,14 +40,26 @@ enum QuotaPanel {
     private static func displayReset(_ text: String) -> String {
         let pattern = #"^(重(?:置|設)(?:时间|時間)?[：:]\s*)([0-9]{1,2})月\s*([0-9]{2})([0-9]{2}):([0-9]{2})$"#
         let original = text as NSString
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        if let regex = try? NSRegularExpression(pattern: pattern),
+           let result = regex.firstMatch(in: text, range: NSRange(location: 0, length: original.length)) {
+            let field = { (index: Int) in original.substring(with: result.range(at: index)) }
+            guard let month = Int(field(2)), (1...12).contains(month),
+                  let day = Int(field(3)), (1...[31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]).contains(day),
+                  let hour = Int(field(4)), (0...23).contains(hour),
+                  let minute = Int(field(5)), (0...59).contains(minute) else { return text }
+            return "\(field(1))\(month)月\(day)日 \(String(format: "%02d:%02d", hour, minute))"
+        }
+        // Some Gemini builds omit the leading zero in the day and concatenate
+        // the remaining hour digits, e.g. “12月 116:24” = Dec 1, 16:24.
+        let compact = #"^(重(?:置|設)(?:时间|時間)?[：:]\s*)([0-9]{1,2})月\s*([0-9])([0-9]{2}):([0-9]{2})$"#
+        guard let regex = try? NSRegularExpression(pattern: compact),
               let result = regex.firstMatch(in: text, range: NSRange(location: 0, length: original.length)) else { return text }
         let field = { (index: Int) in original.substring(with: result.range(at: index)) }
         guard let month = Int(field(2)), (1...12).contains(month),
-              let day = Int(field(3)), (1...[31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]).contains(day),
+              let day = Int(field(3)), (1...31).contains(day),
               let hour = Int(field(4)), (0...23).contains(hour),
               let minute = Int(field(5)), (0...59).contains(minute) else { return text }
-        return "\(field(1))\(month)月\(day)日 \(field(4)):\(field(5))"
+        return "\(field(1))\(month)月\(day)日 \(String(format: "%02d:%02d", hour, minute))"
     }
 
     static func reportedUpdate(_ values: [String], now: Date = Date()) -> (text: String, date: Date)? {

@@ -14,7 +14,12 @@ struct QuotaPanelTests {
         ]
         let values = try QuotaPanel.read(chinese)
         precondition(values == expected)
-        for reset in ["重置时间：11月 216:24", "重置时间：2月 3016:24", "重置时间：11月 2426:24"] {
+        for (compact, normalized) in [("重置时间：11月 216:24", "重置时间：11月2日 16:24"),
+                                      ("重置时间：12月 116:24", "重置时间：12月1日 16:24")] {
+            let value = try QuotaPanel.read(["每周限额", "已使用 0%", compact])
+            precondition(value.first?.resetText == normalized)
+        }
+        for reset in ["重置时间：2月 3016:24", "重置时间：11月 2426:24"] {
             let value = try QuotaPanel.read(["每周限额", "已使用 0%", reset])
             precondition(value.first?.resetText == reset)
         }

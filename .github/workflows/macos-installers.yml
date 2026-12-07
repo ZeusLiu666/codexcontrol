@@ -21,7 +21,7 @@ jobs:
           version=$(plutil -extract CFBundleShortVersionString raw Support/Info.plist)
           test "$version" = "$(plutil -extract CFBundleShortVersionString raw Support/WidgetInfo.plist)"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "$GITHUB_REF_NAME" = "v${version}-zeusliu.1"
+            [[ "$GITHUB_REF_NAME" == "v${version}-zeusliu.1" || "$GITHUB_REF_NAME" == "v${version}-macos.1" ]]
           fi
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
       - name: Test macOS app and Gemini quota parser
@@ -31,10 +31,19 @@ jobs:
           "$RUNNER_TEMP/quota-tests"
       - name: Build app and installers without local extended attributes
         run: |
-          ./Scripts/package_app.sh
+          CODE_SIGN_IDENTITY=- ./Scripts/package_app.sh
+          python3 tools/release_privacy_check.py --artifact-root Build/CodexControl.app
           xattr -cr Build/CodexControl.app
           codesign --verify --deep --strict Build/CodexControl.app
           ./Scripts/build_installers.sh
+          version="$RELEASE_VERSION"
+          ditto -c -k --noextattr --norsrc --keepParent Build/CodexControl.app "ReleaseArtifacts/CodexControl-$version-macos-arm64.zip"
+          git archive --format=zip --prefix="CodexControl-$version/" HEAD -o "ReleaseArtifacts/CodexControl-$version-source.zip"
+          mkdir -p "$RUNNER_TEMP/source-export"
+          ditto -x -k "ReleaseArtifacts/CodexControl-$version-source.zip" "$RUNNER_TEMP/source-export"
+          python3 tools/release_privacy_check.py --source-export "$RUNNER_TEMP/source-export"
+          cd ReleaseArtifacts
+          shasum -a 256 CodexControl-*.dmg CodexControl-*.pkg CodexControl-*-macos-arm64.zip CodexControl-*-source.zip > SHA256SUMS.txt
       - name: Check installed package metadata
         run: |
           cd ReleaseArtifacts
@@ -42,6 +51,7 @@ jobs:
           mv SHA256SUMS.txt SHA256SUMS-macos.txt
           hdiutil verify "CodexControl-$RELEASE_VERSION-macos-arm64.dmg"
           pkgutil --expand-full "CodexControl-$RELEASE_VERSION-macos-arm64.pkg" "$RUNNER_TEMP/expanded-package"
+          python3 ../tools/release_privacy_check.py --artifacts-only --artifact-root "$RUNNER_TEMP/expanded-package"
           if grep -R -a -l 'com.apple.provenance' "$RUNNER_TEMP/expanded-package"; then
             echo 'Unexpected provenance metadata in package'
             exit 1
@@ -52,5 +62,6 @@ jobs:
           path: |
             ReleaseArtifacts/*.dmg
             ReleaseArtifacts/*.pkg
+            ReleaseArtifacts/*.zip
             ReleaseArtifacts/SHA256SUMS-macos.txt
           if-no-files-found: error

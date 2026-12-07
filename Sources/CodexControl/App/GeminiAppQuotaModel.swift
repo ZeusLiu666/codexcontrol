@@ -1,5 +1,6 @@
 import Combine
 import Darwin
+import AppKit
 import Foundation
 
 struct GeminiAppQuotaBucket: Identifiable, Codable, Equatable, Sendable {
@@ -34,6 +35,11 @@ final class GeminiAppQuotaModel: ObservableObject {
     var isRefreshing: Bool { pendingUserActions > 0 }
     /// True after reading the live panel. Restoring a cache or finding the panel closed clears this flag.
     @Published private(set) var isCurrent = false
+    /// True after the user has connected Gemini's quota reader. This remains
+    /// true across transient panel/Accessibility failures so the automatic
+    /// loop keeps retrying the hidden reader instead of falling back to a
+    /// passive peek forever.
+    @Published private(set) var isConnected = false
 
     private struct HelperReply: Decodable, Sendable {
         let ok: Bool
@@ -55,13 +61,15 @@ final class GeminiAppQuotaModel: ObservableObject {
     private enum Mode: String {
         case peek
         case updateOpen = "update-open"
+        case inspect
         case refresh
         case connectBackground = "connect-background"
+        case backgroundRefresh = "background-refresh"
         case accounts
 
         var isExplicitAction: Bool {
             switch self {
-            case .refresh, .connectBackground, .accounts: true
+            case .refresh, .connectBackground, .inspect, .backgroundRefresh, .accounts: true
             case .peek, .updateOpen: false
             }
         }
@@ -76,6 +84,28 @@ final class GeminiAppQuotaModel: ObservableObject {
     private var cacheNeedsRetry = false
     private var cacheURL: URL { directory.appendingPathComponent("quota.json") }
 
+    private static func normalizedReset(_ value: String?) -> String? {
+        guard let value else { return nil }
+        // Repair snapshots written by the older parser, which could preserve
+        // Gemini's compact “12月 116:24” form instead of separating day/hour.
+        let pattern = #"^(重(?:置|設)(?:时间|時間)?[：:]\s*)([0-9]{1,2})月\s*([0-9])([0-9]{2}):([0-9]{2})$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) else { return value }
+        let ns = value as NSString
+        guard let month = Int(ns.substring(with: match.range(at: 2))),
+              let day = Int(ns.substring(with: match.range(at: 3))),
+              let hour = Int(ns.substring(with: match.range(at: 4))),
+              let minute = Int(ns.substring(with: match.range(at: 5))),
+              (1...12).contains(month), (1...31).contains(day), (0...23).contains(hour), (0...59).contains(minute) else { return value }
+        return "\(ns.substring(with: match.range(at: 1)))\(month)月\(day)日 \(String(format: "%02d:%02d", hour, minute))"
+    }
+
+    private static func normalized(_ snapshot: GeminiAppQuotaSnapshot) -> GeminiAppQuotaSnapshot {
+        GeminiAppQuotaSnapshot(
+            buckets: snapshot.buckets.map { GeminiAppQuotaBucket(id: $0.id, label: $0.label, remainingPercent: $0.remainingPercent, resetText: normalizedReset($0.resetText)) },
+            accountEmail: snapshot.accountEmail, updatedAt: snapshot.updatedAt, sourceUpdatedAt: snapshot.sourceUpdatedAt)
+    }
+
     init(directory: URL = FileLocations.appSupportDirectory.appendingPathComponent("GeminiApp", isDirectory: true),
          resources: URL? = Bundle.main.resourceURL, automaticRefresh: Bool = true,
          now: @escaping () -> Date = { Date() }) {
@@ -87,25 +117,43 @@ final class GeminiAppQuotaModel: ObservableObject {
             guard cached.source == "gemini-app", GeminiAppQuotaSnapshot.validBuckets(cached.snapshot.buckets) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            snapshot = cached.snapshot
-            accountSnapshots = Self.namedSnapshots((cached.accounts ?? []) + [cached.snapshot])
+            snapshot = Self.normalized(cached.snapshot)
+            accountSnapshots = Self.namedSnapshots((cached.accounts ?? []).map(Self.normalized) + [Self.normalized(cached.snapshot)])
+            isConnected = true
         } catch let err as CocoaError where err.code == .fileReadNoSuchFile {
             // The first successful read creates a cache.
         } catch {
             self.error = "无法读取上次保存的 Gemini App 额度。"
         }
         if automaticRefresh {
-            polling = Task { [weak self] in
-                while !Task.isCancelled {
-                    guard self != nil else { return }
-                    await self?.refreshInBackground()
-                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                }
+            // Start with the same passive inspect loop used by the working
+            // Gemini quota implementation. It only reads an already-open (or
+            // minimized) Usage limits pane; explicit user refresh is the only
+            // operation that opens Gemini Settings.
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.startAutomaticRefresh()
             }
         }
     }
 
     deinit { polling?.cancel() }
+
+    func startAutomaticRefresh() {
+        guard polling == nil else { return }
+        polling = Task { [weak self] in
+            guard let self else { return }
+            // Give the current signed app one explicit inspect pass so the
+            // helper can surface macOS's one-time Accessibility authorization
+            // prompt. The pass only reads the existing/minimized Usage Limits
+            // pane; it never opens Gemini Settings.
+            await self.inspect()
+            while !Task.isCancelled {
+                await self.refreshInBackground()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
+    }
 
     /// User initiated. The helper may bring Gemini App's settings to the front.
     func refresh() async { await performUserAction(.refresh) }
@@ -116,15 +164,48 @@ final class GeminiAppQuotaModel: ObservableObject {
     /// Explicitly open the official quota panel and minimize it for background updates.
     func connectForBackgroundUpdates() async { await performUserAction(.connectBackground) }
 
-    /// Explicit dashboard-wide refresh. Reload a panel only if it is already visible.
-    func refreshOpenPanel() async { await performUserAction(.updateOpen) }
+    /// Explicit dashboard-wide refresh. Inspect the existing Gemini Usage
+    /// Limits pane without opening or activating Gemini.
+    func refreshOpenPanel() async { await inspect() }
 
-    /// Neither background mode opens settings or requests permissions.
+    /// Read the existing Gemini Usage Limits pane without opening or
+    /// activating Gemini. This is the inspect path used by the earlier
+    /// working quota reader and also works when the pane is minimized.
+    func inspect() async { await performUserAction(.inspect) }
+
+    /// User initiated refresh that can establish a live reading without
+    /// bringing Gemini's Settings window to the foreground.
+    func refreshFromUser() async {
+        // Every manual refresh uses the hidden reader. It opens or reuses the
+        // Usage Limits pane, reloads the values, then closes the pane again.
+        // This keeps the behavior identical whether a stale cache exists or
+        // a previous live snapshot is already displayed.
+        let previous = NSWorkspace.shared.frontmostApplication
+        let gemini = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.GeminiMacOS")
+            .first { !$0.isTerminated }
+        gemini?.activate(options: [.activateAllWindows])
+        await performUserAction(.backgroundRefresh)
+        if let previous, previous.bundleIdentifier != "com.google.GeminiMacOS" {
+            previous.activate(options: [])
+        }
+    }
+
+    /// Periodic reads inspect only an already-existing Usage Limits pane after
+    /// connection. The pane created by an explicit connection is kept
+    /// minimized, so this path never presses its reload control, activates
+    /// Gemini, or changes the user's frontmost page. A user initiated refresh
+    /// remains the explicit path that reloads the panel.
     func refreshInBackground() async {
-        let lastUpdate = snapshot?.sourceUpdatedAt ?? snapshot?.updatedAt ?? .distantPast
-        let lastCheck = max(lastUpdate, lastReloadAttempt ?? .distantPast)
-        let reload = isCurrent && now().timeIntervalSince(lastCheck) >= 300
-        await read(reload ? .updateOpen : .peek)
+        // Pressing the SwiftUI reload button through AX can make macOS raise
+        // the minimized Gemini window even when the helper itself never calls
+        // activate(). A passive peek is the only fully focus-neutral path.
+        // If the user closed the hidden reader, retain the last snapshot and
+        // wait for an explicit refresh.
+        // Keep this unconditional: even before the first explicit connection,
+        // a user may have a minimized Usage Limits pane open. Never press its
+        // reload control from a timer, because SwiftUI can raise Gemini as a
+        // side effect of that AX action.
+        await read(.peek)
     }
 
     private func performUserAction(_ mode: Mode) async {
@@ -166,11 +247,15 @@ final class GeminiAppQuotaModel: ObservableObject {
                     throw CocoaError(.coderReadCorrupt)
                 }
                 let fresh = self.observedSnapshot(buckets: buckets, reply: reply, now: self.now())
-                let changed = self.snapshot != fresh
+                if mode == .backgroundRefresh || mode == .connectBackground {
+                    self.isConnected = true
+                }
                 self.isCurrent = true
                 self.error = nil
                 self.errorCode = nil
-                guard changed || self.cacheNeedsRetry else { return }
+                // A successful live read is authoritative even when the
+                // percentage is unchanged: refresh the visible snapshot and
+                // source timestamp so an old cached reading cannot linger.
                 self.snapshot = fresh
                 self.accountSnapshots = Self.namedSnapshots(self.accountSnapshots + [fresh])
                 do {
